@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Résumés IA (GitHub Models, gratuit avec le GITHUB_TOKEN de l'Action) + mémoire de la semaine.
+
+Usage : python3 -I summarize.py docs/news.json docs/week.json
+Sans jeton ou si l'IA ne répond pas, la page garde les chapeaux des articles.
+"""
+import json, os, re, sys, unicodedata, urllib.request
+from datetime import datetime, timezone, timedelta
+
+NOW = datetime.now(timezone.utc)
+API = "https://models.github.ai/inference/chat/completions"
+MODELS = ["openai/gpt-4.1-mini", "openai/gpt-4o-mini"]
+MAX_NEW = 10  # sujets résumés par passage, pour rester dans le quota gratuit
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", s.lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+def toks(t):
+    return {w for w in re.findall(r"[a-z0-9]{4,}", norm(t))}
+
+def ask(prompt):
+    tok = os.environ.get("GITHUB_TOKEN")
+    if not tok:
+        return None
+    for model in MODELS:
+        body = json.dumps({"model": model, "temperature": 0.2, "max_tokens": 3500,
+                           "response_format": {"type": "json_object"},
+                           "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}).encode()
+        req = urllib.request.Request(API, data=body, headers={"Authorization": "Bearer " + tok,
+                                     "Content-Type": "application/json", "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                out = json.load(r)
+            return json.loads(out["choices"][0]["message"]["content"])
+        except Exception as e:
+            print("IA", model, "échec :", str(e)[:150], file=sys.stderr)
+    return None
+
+SYSTEM = """Tu es le rédacteur en chef d'une revue de presse en français pour un lecteur belge.
+Pour chaque sujet, tu reçois les titres et chapeaux de plusieurs articles. Réponds en JSON.
+- "essentiel" : 2 phrases maximum, ce qui vient de se passer, uniquement d'après les articles fournis. N'invente aucun chiffre, nom ou fait.
+- "contexte" : 2 à 3 phrases pour situer le sujet : d'où ça vient, quels sont les enjeux, où on en est. Reste général et prudent : n'affirme pas de chiffres ou de dates récents qui ne figurent pas dans les articles.
+Style clair, neutre, phrases courtes, en français même si les articles sont en anglais."""
+
+def main():
+    news_p, week_p = sys.argv[1], sys.argv[2]
+    news = json.load(open(news_p, encoding="utf-8"))
+    try:
+        week = json.load(open(week_p, encoding="utf-8"))
+    except Exception:
+        week = {"items": [], "ai": {}}
+    cache = week.get("ai", {})
+    cl = {c["id"]: c for c in news["clusters"]}
+
+    # sujets à résumer : la sélection du jour puis les plus importants
+    wanted = list(news["brief"]) + [c["id"] for c in news["clusters"][:20] if c["id"] not in news["brief"]]
+    todo = [i for i in wanted if i not in cache][:MAX_NEW]
+    if todo:
+        parts = []
+        for i in todo:
+            c = cl[i]
+            arts = [f'- {c["source"]} : {c["title"]}. {c["desc"][:300]}'] + \
+                   [f'- {o["source"]} : {o["title"]}' for o in c["others"][:5]]
+            parts.append(f'SUJET {i}\n' + "\n".join(arts))
+        prompt = ('Rédige "essentiel" et "contexte" pour chaque sujet. Réponds exactement sous la forme '
+                  '{"sujets": {"<id>": {"essentiel": "...", "contexte": "..."}}}.\n\n' + "\n\n".join(parts))
+        res = ask(prompt)
+        if res:
+            for i, v in (res.get("sujets") or {}).items():
+                if i in cl and isinstance(v, dict) and v.get("essentiel"):
+                    cache[i] = {"essentiel": str(v["essentiel"])[:500], "contexte": str(v.get("contexte", ""))[:700],
+                                "t": NOW.isoformat()}
+            print("IA : résumés", len([i for i in todo if i in cache]), "/", len(todo), file=sys.stderr)
+
+    news["ai"] = {i: {"essentiel": cache[i]["essentiel"], "contexte": cache[i]["contexte"]} for i in cl if i in cache}
+
+    # mémoire de la semaine : les 12 sujets les plus importants de chaque passage
+    items = {w["id"]: w for w in week.get("items", [])}
+    for c in news["clusters"][:12]:
+        if NOW - datetime.fromisoformat(c["latest"]) > timedelta(hours=24):
+            continue
+        t = toks(c["title"])
+        dup = next((w for w in items.values() if w["id"] != c["id"] and w["day"] == c["date"][:10]
+                    and len(t & set(w["tok"])) >= max(3, 0.5 * min(len(t), len(w["tok"])))), None)
+        key = dup["id"] if dup else c["id"]
+        old = items.get(key, {})
+        if old and old.get("score", 0) >= c["score"] and old.get("nsrc", 0) >= len(c["sources"]):
+            continue
+        items[key] = {"id": key, "cid": c["id"], "title": c["title"], "link": c["link"], "img": c.get("img", ""),
+                      "topic": c["topic"], "source": c["source"], "nsrc": len(c["sources"]), "date": c["date"],
+                      "day": c["date"][:10], "score": max(c["score"], old.get("score", 0)), "tok": sorted(t)}
+        if c["id"] in cache:
+            items[key]["ai"] = cache[c["id"]]["essentiel"]
+    cut = (NOW - timedelta(days=7)).isoformat()
+    kept = sorted((w for w in items.values() if w["date"] >= cut), key=lambda w: -w["score"])[:250]
+    live = {w["cid"] for w in kept} | set(cl)
+    week = {"updated": NOW.isoformat(), "items": kept,
+            "ai": {k: v for k, v in cache.items() if k in live or v.get("t", "") >= cut}}
+    json.dump(week, open(week_p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    news["week"] = [{k: v for k, v in w.items() if k != "tok"} for w in kept]
+    json.dump(news, open(news_p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    print("semaine :", len(kept), "sujets", file=sys.stderr)
+
+if __name__ == "__main__":
+    main()

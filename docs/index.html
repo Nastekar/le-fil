@@ -95,6 +95,13 @@ footer h3{font:700 18px Newsreader,Georgia,serif;color:var(--ink);margin:0 0 8px
 .side .card>:not(.pic){grid-column:1}.side .pic.ph span,.row .pic.ph span{font-size:13px;left:8px;bottom:7px;right:6px;font-family:"Public Sans",sans-serif}
 .row{grid-template-columns:64px minmax(0,1fr) 132px}.row>.pic{aspect-ratio:4/3;margin:4px 0 0}
 @media(max-width:600px){.also li:nth-child(n+3){display:none}.row{grid-template-columns:52px minmax(0,1fr) 84px}.side .card{grid-template-columns:minmax(0,1fr) 88px}}
+.ai{margin:8px 0 0;font-size:15px;color:var(--ink)}.ai b{color:var(--red);font-size:12px;letter-spacing:.02em;margin-right:6px}
+.ctx{margin:8px 0 0;padding:10px 12px;background:var(--paper);border-radius:6px;font-size:14.5px}.ctx b{display:block;font-size:12px;color:var(--mute);margin-bottom:2px}
+.views{display:flex;gap:6px}.views button{font:600 14px "Public Sans",sans-serif;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.views button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.wk h3{font:700 18px Newsreader,Georgia,serif;margin:22px 0 4px;padding-bottom:6px;border-bottom:2px solid var(--ink)}.wk h3::first-letter{text-transform:uppercase}
+.wk .card{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:0 14px}.wk .card>.pic{grid-column:2;grid-row:1/span 3;aspect-ratio:1;margin:4px 0 0}.wk .card>:not(.pic){grid-column:1}.wk .pic.ph span{font-size:13px;left:8px;bottom:7px;font-family:"Public Sans",sans-serif}
+.wk .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:0 28px}
 </style>
 </head>
 <body>
@@ -107,10 +114,13 @@ footer h3{font:700 18px Newsreader,Georgia,serif;color:var(--ink);margin:0 0 8px
 
 <main>
 <section class="sec wrap" aria-labelledby="h-brief">
-  <div class="sechead"><h2 id="h-brief">À retenir aujourd'hui</h2><span style="color:var(--mute);font-size:14px">Trié parmi <b id="nart">…</b> articles</span></div>
+  <div class="sechead"><h2 id="h-brief">À retenir aujourd'hui</h2><div class="views" role="group" aria-label="Période"><button id="v-day" aria-pressed="true">Aujourd'hui</button><button id="v-week" aria-pressed="false">La semaine</button></div><span style="color:var(--mute);font-size:14px">Trié parmi <b id="nart">…</b> articles</span></div>
+  <div id="dayview">
   <p class="edito" id="edito" hidden></p>
   <div class="une"><article class="lead" id="lead"></article><div class="side" id="side"></div></div>
   <div class="brief" id="brief"></div>
+  </div>
+  <div class="wk" id="week" hidden></div>
 </section>
 
 <div class="bar"><div class="wrap">
@@ -152,21 +162,35 @@ const srcs=c=>`<span class="src">${esc(c.source)}${c.sources.length>1?` <b>+${c.
 const lnk=(c,cls)=>`<a href="${esc(c.link)}" target="_blank" rel="noopener"><span class="t ${cls||""}">${esc(c.title)}</span></a>`;
 const others=c=>c.others&&c.others.length?`<details><summary>Lire chez les autres sources (${c.others.length})</summary><ul>${c.others.map(o=>`<li><a href="${esc(o.link)}" target="_blank" rel="noopener"><span class="t">${esc(o.title)}</span><br><span>${esc(o.source)} · ${esc(when(o.date))}</span></a></li>`).join("")}</ul></details>`:"";
 const pic=(c,big)=>`<a class="pic${c.img?"":" ph"}" style="--c:var(--${esc(c.topic)})" href="${esc(c.link)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">${c.img?`<img src="${esc(c.img)}" alt="" loading="${big?"eager":"lazy"}" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('ph');this.remove()"><span>${esc(D.topics[c.topic]||"")}</span>`:`<span>${esc(D.topics[c.topic]||"")}</span>`}</a>`;
-const note=c=>(D.notes&&D.notes[c.id])||c.desc||"";
-function card(c){return `<article class="card">${pic(c)}<div class="kick">${nb(c)}${tag(c.topic)}<span class="when">${esc(when(c.date))}</span>${srcs(c)}</div>${lnk(c)}<p>${esc(note(c))}</p>${others(c)}</article>`}
+const AI=c=>D.ai&&D.ai[c.id];
+const note=c=>(AI(c)&&AI(c).essentiel)||(D.notes&&D.notes[c.id])||c.desc||"";
+const ctx=(c,open)=>{const a=AI(c);if(!a||!a.contexte)return"";return open?`<div class="ctx"><b>Le contexte · résumé IA</b>${esc(a.contexte)}</div>`:`<details><summary>Le contexte (résumé IA)</summary><div class="ctx">${esc(a.contexte)}</div></details>`};
+function card(c){return `<article class="card">${pic(c)}<div class="kick">${nb(c)}${tag(c.topic)}<span class="when">${esc(when(c.date))}</span>${srcs(c)}</div>${lnk(c)}<p>${esc(note(c))}</p>${ctx(c)}${others(c)}</article>`}
 
 function renderBrief(){
   const byId=Object.fromEntries(D.clusters.map(c=>[c.id,c]));
   const b=(D.brief||[]).map(i=>byId[i]).filter(Boolean);
   if(!b.length){$("lead").innerHTML='<p class="empty">Pas encore de sélection.</p>';return}
   const L=b[0];
-  $("lead").innerHTML=`${pic(L,1)}<div class="kick">${nb(L)}${tag(L.topic)}<span class="when">${esc(when(L.date))}</span>${srcs(L)}</div>${lnk(L)}<p>${esc(note(L))}</p>
+  $("lead").innerHTML=`${pic(L,1)}<div class="kick">${nb(L)}${tag(L.topic)}<span class="when">${esc(when(L.date))}</span>${srcs(L)}</div>${lnk(L)}<p>${esc(note(L))}</p>${ctx(L,1)}
    <div class="cov" aria-hidden="true">${L.sources.map(()=>"<b></b>").join("")}</div><div class="kick">Couvert par ${L.sources.length} rédaction${L.sources.length>1?"s":""} : ${esc(L.sources.slice(0,6).join(", "))}${L.sources.length>6?"…":""}</div>
    ${L.others&&L.others.length?`<ul class="also">${L.others.slice(0,5).map(o=>`<li><a href="${esc(o.link)}" target="_blank" rel="noopener"><span class="t">${esc(o.title)}</span><span class="s">${esc(o.source)} · ${esc(when(o.date))}</span></a></li>`).join("")}</ul>`:""}`;
   $("side").innerHTML=b.slice(1,4).map(card).join("");
   $("brief").innerHTML=b.slice(4).map(card).join("");
   const e=$("edito");if(D.edito){e.textContent=D.edito;e.hidden=false}else e.hidden=true;
 }
+function renderWeek(){
+  const W=(D.week||[]).slice().sort((a,b)=>b.score-a.score);
+  if(!W.length){$("week").innerHTML='<p class="empty">Le récap de la semaine se remplit au fil des mises à jour : reviens dans quelques heures.</p>';return}
+  const days={};for(const w of W){(days[w.day]=days[w.day]||[]).push(w)}
+  $("week").innerHTML=Object.keys(days).sort().reverse().map(d=>{
+    const label=new Date(d+"T12:00:00").toLocaleDateString("fr-BE",{weekday:"long",day:"numeric",month:"long"});
+    return `<h3>${esc(label)}</h3><div class="grid">${days[d].slice(0,6).map(w=>`<article class="card">${pic(w)}<div class="kick">${tag(w.topic)}<span class="when">${esc(fmtT(new Date(w.date)))}</span><span class="src">${esc(w.source)}${w.nsrc>1?` <b>+${w.nsrc-1} sources</b>`:""}</span></div>${lnk(w)}${w.ai?`<p>${esc(w.ai)}</p>`:""}</article>`).join("")}</div>`}).join("");
+}
+let view="day";
+function setView(v){view=v;$("v-day").setAttribute("aria-pressed",v==="day");$("v-week").setAttribute("aria-pressed",v==="week");
+  $("dayview").hidden=v!=="day";$("week").hidden=v!=="week";$("h-brief").textContent=v==="day"?"À retenir aujourd'hui":"À retenir cette semaine";
+  if(v==="week"&&D)renderWeek();try{history.replaceState(null,"",v==="week"?"#semaine":location.pathname)}catch(_){}}
 function counts(){const n={all:0};for(const c of D.clusters){n.all++;n[c.topic]=(n[c.topic]||0)+1}return n}
 function renderTabs(){const n=counts();
   const nn=D.clusters.filter(isNew).length;
@@ -180,7 +204,7 @@ function renderList(){
   for(const c of L.slice(0,shown)){
     const d=new Date(sort==="time"?c.latest:c.date);
     if(sort==="time"){const k=d.toDateString();if(k!==last){last=k;out+=`<div class="day"><span>${esc(d.toLocaleDateString("fr-BE",{weekday:"long",day:"numeric",month:"long"}))}</span></div>`}}
-    out+=`<article class="row"><div class="h">${esc(fmtT(d))}</div><div><div class="kick">${nb(c)}${tag(c.topic)}${srcs(c)}</div>${lnk(c)}${note(c)?`<p>${esc(note(c).slice(0,220))}${note(c).length>220?"…":""}</p>`:""}${others(c)}</div>${pic(c)}</article>`;
+    out+=`<article class="row"><div class="h">${esc(fmtT(d))}</div><div><div class="kick">${nb(c)}${tag(c.topic)}${srcs(c)}</div>${lnk(c)}${note(c)?`<p>${esc(note(c).slice(0,220))}${note(c).length>220?"…":""}</p>`:""}${ctx(c)}${others(c)}</div>${pic(c)}</article>`;
   }
   $("list").innerHTML=out;$("more").hidden=L.length<=shown;
 }
@@ -196,7 +220,7 @@ function renderHead(){
   const w=$("warn");if(late>2){w.style.display="block";w.textContent=`Attention : la dernière mise à jour date de ${ago(D.updated).replace("il y a ","")}. Le prochain passage automatique devrait corriger ça.`}else w.style.display="none";
   $("foot").textContent=`Dernière collecte : ${u.toLocaleString("fr-BE")}. ${D.feeds_failed?D.feeds_failed+" flux indisponible(s) lors de ce passage.":"Tous les flux ont répondu."}`;
 }
-function renderAll(){renderHead();renderBrief();renderTabs();renderList()}
+function renderAll(){renderHead();renderBrief();renderTabs();renderList();if(view==="week")renderWeek()}
 async function load(){
   try{const r=await fetch("news.json",{cache:"no-store"});if(!r.ok)throw 0;D=await r.json();renderAll()}
   catch(e){if(!D){$("upd").textContent="Impossible de charger les dépêches.";$("lead").innerHTML='<p class="empty">Les dépêches n\'ont pas pu être chargées. Recharge la page dans un instant.</p>'}}
@@ -205,6 +229,8 @@ $("tabs").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)
 $("s-time").onclick=()=>{sort="time";$("s-time").setAttribute("aria-pressed","true");$("s-score").setAttribute("aria-pressed","false");renderList()};
 $("s-score").onclick=()=>{sort="score";$("s-score").setAttribute("aria-pressed","true");$("s-time").setAttribute("aria-pressed","false");renderList()};
 let tq;$("q").addEventListener("input",e=>{clearTimeout(tq);tq=setTimeout(()=>{q=e.target.value.trim();shown=40;renderList()},150)});
+$("v-day").onclick=()=>setView("day");$("v-week").onclick=()=>setView("week");
+if(location.hash==="#semaine")setView("week");
 $("more").onclick=()=>{shown+=40;renderList()};
 try{topic=localStorage.getItem("fil-topic")||"all"}catch(_){}
 load();
