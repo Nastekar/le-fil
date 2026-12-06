@@ -4,7 +4,7 @@
 Usage : python3 -I summarize.py docs/news.json docs/week.json
 Sans jeton ou si l'IA ne répond pas, la page garde les chapeaux des articles.
 """
-import json, os, re, sys, unicodedata, urllib.request
+import json, os, re, sys, unicodedata, urllib.request, urllib.error
 from datetime import datetime, timezone, timedelta
 
 NOW = datetime.now(timezone.utc)
@@ -31,10 +31,16 @@ def ask(prompt):
                                      "Content-Type": "application/json", "Accept": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
-                out = json.load(r)
-            return json.loads(out["choices"][0]["message"]["content"])
+                raw = r.read().decode("utf-8", "ignore")
+                status = r.status
+            out = json.loads(raw)
+            txt = out["choices"][0]["message"]["content"].strip()
+            txt = re.sub(r"^```(?:json)?|```$", "", txt).strip()
+            return json.loads(txt)
+        except urllib.error.HTTPError as e:
+            print("IA", model, "HTTP", e.code, e.read()[:300], file=sys.stderr)
         except Exception as e:
-            print("IA", model, "échec :", str(e)[:150], file=sys.stderr)
+            print("IA", model, "échec :", str(e)[:150], "| réponse :", locals().get("status"), locals().get("raw", "")[:300], file=sys.stderr)
     return None
 
 SYSTEM = """Tu es le rédacteur en chef d'une revue de presse en français pour un lecteur belge.
