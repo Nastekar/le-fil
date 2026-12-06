@@ -28,7 +28,11 @@ FEEDS = [
     ("7sur7", "https://www.7sur7.be/home/rss.xml", 2, None),
     ("7sur7", "https://www.7sur7.be/belgique/rss.xml", 2, "belgique"),
     ("7sur7", "https://www.7sur7.be/monde/rss.xml", 2, "monde"),
-    ("Le Soir", "https://www.lesoir.be/rss2/2/cible_principale", 3, None),
+    ("DH", "https://www.dhnet.be/arc/outboundfeeds/rss/?outputType=xml", 2, None),
+    ("RTBF", "https://rss.rtbf.be/article/rss/highlight_rtbf_info.xml", 3, None),
+    ("VRT NWS", "https://www.vrt.be/vrtnws/fr.rss.articles.xml", 3, "belgique"),
+    ("L'Echo", "https://www.lecho.be/rss/actualite.xml", 3, None),
+    ("Euronews", "https://fr.euronews.com/rss", 2, "monde"),
     ("La Libre", "https://www.lalibre.be/arc/outboundfeeds/rss/?outputType=xml", 3, None),
     ("Le Vif", "https://www.levif.be/feed/", 2, None),
     ("franceinfo", "https://www.francetvinfo.fr/titres.rss", 3, None),
@@ -44,7 +48,9 @@ FEEDS = [
     ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", 2, "monde"),
     ("Zataz", "https://www.zataz.com/feed/", 2, "cyber"),
     ("LeMagIT", "https://www.lemagit.fr/rss/ContentSyndication.xml", 2, "cyber"),
-    ("BleepingComputer", "https://www.bleepingcomputer.com/feed/", 3, "cyber"),
+    ("The Record", "https://therecord.media/feed", 3, "cyber"),
+    ("Krebs on Security", "https://krebsonsecurity.com/feed/", 3, "cyber"),
+    ("Dark Reading", "https://www.darkreading.com/rss.xml", 2, "cyber"),
     ("The Hacker News", "https://feeds.feedburner.com/TheHackersNews", 2, "cyber"),
     ("CERT-FR", "https://www.cert.ssi.gouv.fr/alerte/feed/", 4, "cyber"),
     ("CERT-FR", "https://www.cert.ssi.gouv.fr/actualite/feed/", 3, "cyber"),
@@ -56,7 +62,11 @@ FEEDS = [
     (None, gnews("guerre OR conflit OR frappes OR cessez-le-feu"), 2, "conflits"),
     (None, gnews("traité OR accord international OR sommet diplomatique"), 2, "traites"),
     (None, gnews("Union européenne OR OTAN OR ONU"), 2, "monde"),
-    (None, gnews("site:rtbf.be"), 3, None),
+    (None, gnews("site:lesoir.be"), 3, None),
+    (None, gnews("site:sudinfo.be"), 2, None),
+    (None, gnews("site:brusselstimes.com"), 2, "belgique"),
+    (None, gnews("site:bleepingcomputer.com"), 3, "cyber"),
+    (None, gnews("CCB Centre pour la Cybersécurité Belgique OR ANSSI OR NIS2"), 3, "cyber"),
     (None, gnews("site:cnews.fr"), 2, None),
     (None, gnews("site:7sur7.be"), 2, None),
 ]
@@ -167,6 +177,14 @@ def child_text(el, *names):
                 return c.text.strip()
     return ""
 
+# sources peu fiables ou hors sujet souvent remontées par Google Actualités
+BLOCKED_SOURCES = {"Vietnam.vn", "Demócrata", "Dosya Haber", "Pasquale Pillitteri", "TRT Français", "Sputnik Afrique",
+                   "RT France", "IsraelValley", "Boursorama", "Yahoo Actualités"}
+
+ALIASES = {"DHnet": "DH", "dhnet.be": "DH", "La Libre.be": "La Libre", "lesoir.be": "Le Soir", "RTBF Info": "RTBF",
+           "Le Monde.fr": "Le Monde", "Franceinfo": "franceinfo", "France 24 FR": "France 24", "Sudinfo.be": "Sudinfo",
+           "7sur7.be": "7sur7", "Le Figaro.fr": "Le Figaro", "BFMTV": "BFM", "Bleeping Computer": "BleepingComputer"}
+
 IMG_RE = re.compile(r'<img[^>]+src=["\']([^"\']+)["\']', re.I)
 
 def find_image(el):
@@ -209,6 +227,9 @@ def parse_feed(raw, name, url, weight, topic):
                 title = title[: -len(src) - 3].strip()
             desc = ""  # la description Google ne fait que répéter le titre
         if re.search(r"[\u0590-\u08ff\u0400-\u04ff\u4e00-\u9fff]", (src or "") + title):
+            continue
+        src = ALIASES.get(src, src)
+        if src in BLOCKED_SOURCES:
             continue
         if not title or not link or not date:
             continue
@@ -301,7 +322,8 @@ def main():
     # anciens articles gardés si un flux tombe en panne
     for p in prev:
         d = parse_date(p.get("date"))
-        if d:
+        p["source"] = ALIASES.get(p.get("source", ""), p.get("source", ""))
+        if d and p["source"] not in BLOCKED_SOURCES:
             raw.append({"title": p["title"], "link": p["link"], "date": d, "desc": p.get("desc", ""), "img": p.get("img", ""),
                         "source": p["source"], "weight": p.get("weight", 2), "hint": p.get("topic"), "via": "prev"})
 

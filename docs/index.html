@@ -2,8 +2,17 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Le Fil</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Le Fil">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0f11" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Public+Sans:wght@400;600;700&display=swap">
 <style>
@@ -22,8 +31,8 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip}
 a{color:inherit;text-decoration:none}a:hover .t,a:focus-visible .t{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 :focus-visible{outline:2px solid var(--red);outline-offset:2px}
-.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
-header{border-bottom:3px solid var(--ink);padding:22px 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px,env(safe-area-inset-left))}
+header{border-bottom:3px solid var(--ink);padding:calc(22px + env(safe-area-inset-top)) 0 12px}
 .mast{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 24px}
 h1{font:700 clamp(44px,8vw,84px)/.9 Newsreader,Georgia,serif;margin:0;letter-spacing:-.02em}
 h1 span{color:var(--red)}
@@ -50,6 +59,8 @@ h2{font:700 clamp(26px,3.4vw,34px)/1.05 Newsreader,Georgia,serif;margin:0}
 .card p{margin:0;color:var(--mute);font-size:15px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .kick{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:13px;color:var(--mute)}
 .tag{font-weight:700;color:var(--c);display:inline-flex;align-items:center;gap:6px}.tag::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--c)}
+.new{font:700 11px/1 "Public Sans",sans-serif;color:#fff;background:var(--red);padding:4px 7px;border-radius:999px;white-space:nowrap}
+.newsum{color:var(--red);font-weight:700}
 .when{font-weight:700;color:var(--ink);white-space:nowrap}.src{white-space:nowrap}
 details{margin-top:8px;font-size:14px}summary{cursor:pointer;color:var(--ink);font-weight:600;list-style:none;min-height:32px;display:flex;align-items:center}
 summary::-webkit-details-marker{display:none}summary::after{content:" ▾";margin-left:4px}details[open] summary::after{content:" ▴"}
@@ -89,7 +100,7 @@ footer h3{font:700 18px Newsreader,Georgia,serif;color:var(--ink);margin:0 0 8px
 <body>
 <header><div class="wrap">
   <div class="mast"><div class="brand"><h1>Le Fil<span>.</span></h1><span class="by">par Silvestri Nathan</span></div>
-    <div class="meta"><span class="live"><i></i><span id="upd">Chargement des dépêches…</span></span><span id="stats"></span></div></div>
+    <div class="meta"><span class="live"><i></i><span id="upd">Chargement des dépêches…</span></span><span id="stats"></span><span id="since"></span></div></div>
   <div class="dateline"><span id="today"></span><span>Cybersécurité · Belgique · France · Monde · Conflits · Traités</span></div>
   <div class="warn" id="warn"></div>
 </div></header>
@@ -127,7 +138,10 @@ footer h3{font:700 18px Newsreader,Georgia,serif;color:var(--ink);margin:0 0 8px
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ORDER=["cyber","belgique","france","monde","conflits","traites"];
-let D=null,topic="all",sort="time",q="",shown=40;
+let D=null,topic="all",sort="time",q="",shown=40,onlyNew=false;
+let SEEN=0;try{SEEN=+localStorage.getItem("fil-seen")||0}catch(_){}
+const isNew=c=>SEEN>0&&new Date(c.latest)>SEEN;
+const nb=c=>isNew(c)?'<span class="new">Nouveau</span>':"";
 const fmtT=d=>d.toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"});
 const sameDay=(a,b)=>a.toDateString()===b.toDateString();
 function when(iso){const d=new Date(iso),n=new Date(),y=new Date(n);y.setDate(n.getDate()-1);
@@ -139,14 +153,14 @@ const lnk=(c,cls)=>`<a href="${esc(c.link)}" target="_blank" rel="noopener"><spa
 const others=c=>c.others&&c.others.length?`<details><summary>Lire chez les autres sources (${c.others.length})</summary><ul>${c.others.map(o=>`<li><a href="${esc(o.link)}" target="_blank" rel="noopener"><span class="t">${esc(o.title)}</span><br><span>${esc(o.source)} · ${esc(when(o.date))}</span></a></li>`).join("")}</ul></details>`:"";
 const pic=(c,big)=>`<a class="pic${c.img?"":" ph"}" style="--c:var(--${esc(c.topic)})" href="${esc(c.link)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">${c.img?`<img src="${esc(c.img)}" alt="" loading="${big?"eager":"lazy"}" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('ph');this.remove()"><span>${esc(D.topics[c.topic]||"")}</span>`:`<span>${esc(D.topics[c.topic]||"")}</span>`}</a>`;
 const note=c=>(D.notes&&D.notes[c.id])||c.desc||"";
-function card(c){return `<article class="card">${pic(c)}<div class="kick">${tag(c.topic)}<span class="when">${esc(when(c.date))}</span>${srcs(c)}</div>${lnk(c)}<p>${esc(note(c))}</p>${others(c)}</article>`}
+function card(c){return `<article class="card">${pic(c)}<div class="kick">${nb(c)}${tag(c.topic)}<span class="when">${esc(when(c.date))}</span>${srcs(c)}</div>${lnk(c)}<p>${esc(note(c))}</p>${others(c)}</article>`}
 
 function renderBrief(){
   const byId=Object.fromEntries(D.clusters.map(c=>[c.id,c]));
   const b=(D.brief||[]).map(i=>byId[i]).filter(Boolean);
   if(!b.length){$("lead").innerHTML='<p class="empty">Pas encore de sélection.</p>';return}
   const L=b[0];
-  $("lead").innerHTML=`${pic(L,1)}<div class="kick">${tag(L.topic)}<span class="when">${esc(when(L.date))}</span>${srcs(L)}</div>${lnk(L)}<p>${esc(note(L))}</p>
+  $("lead").innerHTML=`${pic(L,1)}<div class="kick">${nb(L)}${tag(L.topic)}<span class="when">${esc(when(L.date))}</span>${srcs(L)}</div>${lnk(L)}<p>${esc(note(L))}</p>
    <div class="cov" aria-hidden="true">${L.sources.map(()=>"<b></b>").join("")}</div><div class="kick">Couvert par ${L.sources.length} rédaction${L.sources.length>1?"s":""} : ${esc(L.sources.slice(0,6).join(", "))}${L.sources.length>6?"…":""}</div>
    ${L.others&&L.others.length?`<ul class="also">${L.others.slice(0,5).map(o=>`<li><a href="${esc(o.link)}" target="_blank" rel="noopener"><span class="t">${esc(o.title)}</span><span class="s">${esc(o.source)} · ${esc(when(o.date))}</span></a></li>`).join("")}</ul>`:""}`;
   $("side").innerHTML=b.slice(1,4).map(card).join("");
@@ -155,17 +169,18 @@ function renderBrief(){
 }
 function counts(){const n={all:0};for(const c of D.clusters){n.all++;n[c.topic]=(n[c.topic]||0)+1}return n}
 function renderTabs(){const n=counts();
-  $("tabs").innerHTML=[["all","Tout"],...ORDER.map(k=>[k,D.topics[k]])].map(([k,l])=>`<button data-k="${k}" aria-pressed="${k===topic}">${esc(l)}<span class="n">${n[k]||0}</span></button>`).join("")}
+  const nn=D.clusters.filter(isNew).length;
+  $("tabs").innerHTML=(nn?`<button data-new="1" aria-pressed="${onlyNew}">Nouveau<span class="n">${nn}</span></button>`:"")+[["all","Tout"],...ORDER.map(k=>[k,D.topics[k]])].map(([k,l])=>`<button data-k="${k}" aria-pressed="${!onlyNew&&k===topic}">${esc(l)}<span class="n">${n[k]||0}</span></button>`).join("")}
 function renderList(){
   const nq=q.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
-  let L=D.clusters.filter(c=>(topic==="all"||c.topic===topic)&&(!nq||(c.title+" "+c.desc+" "+c.sources.join(" ")+" "+(c.others||[]).map(o=>o.title).join(" ")).normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().includes(nq)));
+  let L=D.clusters.filter(c=>(topic==="all"||c.topic===topic)&&(!onlyNew||isNew(c))&&(!nq||(c.title+" "+c.desc+" "+c.sources.join(" ")+" "+(c.others||[]).map(o=>o.title).join(" ")).normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().includes(nq)));
   L=sort==="time"?L.sort((a,b)=>new Date(b.latest)-new Date(a.latest)):L.sort((a,b)=>b.score-a.score);
   if(!L.length){$("list").innerHTML='<p class="empty">Aucun article ne correspond.</p>';$("more").hidden=true;return}
   let out="",last="";
   for(const c of L.slice(0,shown)){
     const d=new Date(sort==="time"?c.latest:c.date);
     if(sort==="time"){const k=d.toDateString();if(k!==last){last=k;out+=`<div class="day"><span>${esc(d.toLocaleDateString("fr-BE",{weekday:"long",day:"numeric",month:"long"}))}</span></div>`}}
-    out+=`<article class="row"><div class="h">${esc(fmtT(d))}</div><div><div class="kick">${tag(c.topic)}${srcs(c)}</div>${lnk(c)}${note(c)?`<p>${esc(note(c).slice(0,220))}${note(c).length>220?"…":""}</p>`:""}${others(c)}</div>${pic(c)}</article>`;
+    out+=`<article class="row"><div class="h">${esc(fmtT(d))}</div><div><div class="kick">${nb(c)}${tag(c.topic)}${srcs(c)}</div>${lnk(c)}${note(c)?`<p>${esc(note(c).slice(0,220))}${note(c).length>220?"…":""}</p>`:""}${others(c)}</div>${pic(c)}</article>`;
   }
   $("list").innerHTML=out;$("more").hidden=L.length<=shown;
 }
@@ -173,6 +188,8 @@ function renderHead(){
   const u=new Date(D.updated);
   $("upd").textContent=`Mis à jour à ${fmtT(u)} (${ago(D.updated)})`;
   $("stats").textContent=`${D.sources_count} sources · ${D.feeds_ok} flux lus`;
+  const nn=D.clusters.filter(isNew).length;
+  $("since").innerHTML=SEEN?(nn?`<span class="newsum">${nn} nouveau${nn>1?"x":""} sujet${nn>1?"s":""}</span> depuis ta visite de ${esc(when(new Date(SEEN).toISOString()))}`:`Rien de neuf depuis ta visite de ${esc(when(new Date(SEEN).toISOString()))}`):"Bienvenue ! Les nouveautés seront signalées à ta prochaine visite.";
   $("nart").textContent=D.items.length.toLocaleString("fr-BE");
   $("today").textContent=new Date().toLocaleDateString("fr-BE",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
   const late=(Date.now()-u)/3600000;
@@ -184,13 +201,17 @@ async function load(){
   try{const r=await fetch("news.json",{cache:"no-store"});if(!r.ok)throw 0;D=await r.json();renderAll()}
   catch(e){if(!D){$("upd").textContent="Impossible de charger les dépêches.";$("lead").innerHTML='<p class="empty">Les dépêches n\'ont pas pu être chargées. Recharge la page dans un instant.</p>'}}
 }
-$("tabs").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;topic=b.dataset.k;shown=40;renderTabs();renderList();try{localStorage.setItem("fil-topic",topic)}catch(_){}});
+$("tabs").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.new){onlyNew=!onlyNew;shown=40;renderTabs();renderList();return}onlyNew=false;topic=b.dataset.k;shown=40;renderTabs();renderList();try{localStorage.setItem("fil-topic",topic)}catch(_){}});
 $("s-time").onclick=()=>{sort="time";$("s-time").setAttribute("aria-pressed","true");$("s-score").setAttribute("aria-pressed","false");renderList()};
 $("s-score").onclick=()=>{sort="score";$("s-score").setAttribute("aria-pressed","true");$("s-time").setAttribute("aria-pressed","false");renderList()};
 let tq;$("q").addEventListener("input",e=>{clearTimeout(tq);tq=setTimeout(()=>{q=e.target.value.trim();shown=40;renderList()},150)});
 $("more").onclick=()=>{shown+=40;renderList()};
 try{topic=localStorage.getItem("fil-topic")||"all"}catch(_){}
 load();
+const markSeen=()=>{try{localStorage.setItem("fil-seen",String(Date.now()))}catch(_){}};
+setTimeout(markSeen,4000);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)markSeen();else{try{SEEN=+localStorage.getItem("fil-seen")||SEEN}catch(_){}}});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 setInterval(()=>{if(D)renderHead()},60000);
 setInterval(load,10*60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
