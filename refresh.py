@@ -167,6 +167,28 @@ def child_text(el, *names):
                 return c.text.strip()
     return ""
 
+IMG_RE = re.compile(r'<img[^>]+src=["\']([^"\']+)["\']', re.I)
+
+def find_image(el):
+    best = ""
+    for c in el.iter():
+        t = local(c.tag)
+        u = c.get("url") or ""
+        if t in ("content", "thumbnail") and u and c.get("medium", "image") == "image":
+            if t == "content" or not best:
+                best = u
+        elif t == "enclosure" and u and (c.get("type", "image").startswith("image")) and not best:
+            best = u
+    if not best:
+        for c in el:
+            if local(c.tag) in ("description", "encoded", "content", "summary") and c.text:
+                m = IMG_RE.search(html.unescape(c.text))
+                if m:
+                    best = m.group(1)
+                    break
+    best = html.unescape(best.strip())
+    return best if best.startswith("https://") else ""
+
 def parse_feed(raw, name, url, weight, topic):
     root = ET.fromstring(raw)
     out = []
@@ -191,6 +213,7 @@ def parse_feed(raw, name, url, weight, topic):
         if not title or not link or not date:
             continue
         out.append({"title": title, "link": link, "date": date, "desc": desc, "source": src or "Google Actualités",
+                    "img": find_image(el) if name else "",
                     "weight": weight, "hint": topic, "via": url})
     return out
 
@@ -216,6 +239,41 @@ def classify(it):
     best = max(scores, key=lambda k: (scores[k] + (0.4 if k != "monde" else 0), -order.index(k)))
     strong = len(set(STRONG_RE.findall(text)))
     return best, sorted(scores, key=lambda k: -scores[k]), min(sum(scores.values()), 6), strong
+
+OG_RE = re.compile(r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]*content=["\']([^"\']+)', re.I)
+OG_RE2 = re.compile(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\'](?:og:image|twitter:image)', re.I)
+
+def og_image(url):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (LeFil)"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            page = r.read(300000).decode("utf-8", "ignore")
+        m = OG_RE.search(page) or OG_RE2.search(page)
+        u = html.unescape(m.group(1)) if m else ""
+        return u if u.startswith("https://") else ""
+    except Exception:
+        return ""
+
+def add_og_images(clusters):
+    """Pour les sujets sans image (souvent via Google Actualités), lit l'image de partage de l'article."""
+    todo = []
+    for c in clusters:
+        if c["img"]:
+            continue
+        links = [c["link"]] + [o["link"] for o in c["others"]]
+        links = [l for l in links if "news.google.com" not in l][:2]
+        if links:
+            todo.append((c, links))
+    def job(t):
+        c, links = t
+        for l in links:
+            u = og_image(l)
+            if u:
+                return c, u
+        return c, ""
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for c, u in ex.map(job, todo):
+            c["img"] = u
 
 def main():
     prev = []
@@ -244,7 +302,7 @@ def main():
     for p in prev:
         d = parse_date(p.get("date"))
         if d:
-            raw.append({"title": p["title"], "link": p["link"], "date": d, "desc": p.get("desc", ""),
+            raw.append({"title": p["title"], "link": p["link"], "date": d, "desc": p.get("desc", ""), "img": p.get("img", ""),
                         "source": p["source"], "weight": p.get("weight", 2), "hint": p.get("topic"), "via": "prev"})
 
     cutoff = NOW - timedelta(hours=KEEP_HOURS)
@@ -304,14 +362,17 @@ def main():
         out_clusters.append({"id": cid, "score": round(score, 1), "topic": topic, "title": lead["title"],
                              "desc": next((i["desc"] for i in sorted(its, key=lambda i: -i["weight"]) if i["desc"]), ""),
                              "link": lead["link"], "source": lead["source"], "date": first.isoformat(),
+                             "img": lead.get("img") or next((i["img"] for i in sorted(its, key=lambda i: -i["weight"]) if i.get("img")), ""),
                              "latest": latest.isoformat(), "sources": sources,
                              "others": [{"source": i["source"], "title": i["title"], "link": i["link"],
                                          "date": i["date"].isoformat()} for i in its if i is not lead][:8]})
         for i in its:
             out_items.append({"id": cid, "title": i["title"], "link": i["link"], "date": i["date"].isoformat(),
-                              "desc": i["desc"], "source": i["source"], "weight": i["weight"], "topic": i["topic"]})
+                              "desc": i["desc"], "source": i["source"], "weight": i["weight"], "topic": i["topic"],
+                              "img": i.get("img", "")})
 
     out_clusters.sort(key=lambda c: -c["score"])
+    add_og_images(out_clusters[:80])
     # « À retenir » : les plus importants des dernières 24 h, sujets variés
     brief, per_topic = [], {}
     fresh = [c for c in out_clusters if NOW - datetime.fromisoformat(c["latest"]) <= timedelta(hours=24)]
