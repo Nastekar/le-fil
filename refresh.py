@@ -316,7 +316,7 @@ def main():
     with ThreadPoolExecutor(max_workers=12) as ex:
         for f, items, err in ex.map(job, FEEDS):
             label = f[0] or "Google Actualités"
-            (failed if err else ok).append(label)
+            (failed if err else ok).append(label + (" : " + err + " " + f[1][:90] if err else ""))
             raw.extend(items)
 
     # anciens articles gardés si un flux tombe en panne
@@ -419,7 +419,7 @@ def main():
     json.dump({"updated": NOW.isoformat(), "topics": TOPIC_LABEL, "brief": brief,
                "clusters": out_clusters[:400],
                "items": sorted(out_items, key=lambda x: x["date"], reverse=True)[:1500],
-               "feeds_ok": len(ok), "feeds_failed": len(failed), "sources_count": len({i["source"] for i in out_items}),
+               "feeds_ok": len(ok), "feeds_failed": len(failed), "failed": failed, "sources_count": len({i["source"] for i in out_items}),
                "notes": {}, "edito": ""},
               sys.stdout, ensure_ascii=False, separators=(",", ":"))
     print(f"ok={len(ok)} failed={len(failed)} items={len(out_items)} clusters={len(out_clusters)}", file=sys.stderr)
