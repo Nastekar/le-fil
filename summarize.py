@@ -4,11 +4,11 @@
 Usage : python3 -I summarize.py docs/news.json docs/week.json
 Sans jeton ou si l'IA ne répond pas, la page garde les chapeaux des articles.
 """
-import json, os, re, sys, unicodedata, urllib.request, urllib.error
+import json, os, re, sys, time, unicodedata, urllib.request, urllib.error
 from datetime import datetime, timezone, timedelta
 
 NOW = datetime.now(timezone.utc)
-GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash"]
+GEMINI_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest"]
 CLAUDE_MODEL = "claude-haiku-5-5"
 MAX_NEW = 8  # sujets résumés par passage, pour rester dans le quota gratuit
 
@@ -45,12 +45,13 @@ def ask(prompt):
                     out = post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
                                {"systemInstruction": {"parts": [{"text": SYSTEM}]},
                                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                                "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json",
-                                                     "thinkingConfig": {"thinkingBudget": 0}}},
+                                "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}},
                                {"x-goog-api-key": gk})
                     return as_json(out["candidates"][0]["content"]["parts"][0]["text"])
                 except urllib.error.HTTPError as e:
                     print("IA", m, "HTTP", e.code, e.read()[:200], file=sys.stderr)
+                    if e.code in (429, 503):
+                        time.sleep(10)
                 except Exception as e:
                     print("IA", m, "échec :", str(e)[:200], file=sys.stderr)
     except urllib.error.HTTPError as e:
