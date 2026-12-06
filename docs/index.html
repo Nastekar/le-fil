@@ -27,6 +27,7 @@ header{border-bottom:3px solid var(--ink);padding:22px 0 12px}
 .mast{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 24px}
 h1{font:700 clamp(44px,8vw,84px)/.9 Newsreader,Georgia,serif;margin:0;letter-spacing:-.02em}
 h1 span{color:var(--red)}
+.brand{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px}.by{font:500 clamp(16px,2vw,20px) Newsreader,Georgia,serif;font-style:italic;color:var(--mute)}
 .meta{color:var(--mute);font-size:14px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
 .live{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:600}
 .live i{width:8px;height:8px;border-radius:50%;background:var(--red);animation:p 2s infinite}
@@ -87,7 +88,7 @@ footer h3{font:700 18px Newsreader,Georgia,serif;color:var(--ink);margin:0 0 8px
 </head>
 <body>
 <header><div class="wrap">
-  <div class="mast"><h1>Le Fil<span>.</span></h1>
+  <div class="mast"><div class="brand"><h1>Le Fil<span>.</span></h1><span class="by">par Silvestri Nathan</span></div>
     <div class="meta"><span class="live"><i></i><span id="upd">Chargement des dépêches…</span></span><span id="stats"></span></div></div>
   <div class="dateline"><span id="today"></span><span>Cybersécurité · Belgique · France · Monde · Conflits · Traités</span></div>
   <div class="warn" id="warn"></div>
