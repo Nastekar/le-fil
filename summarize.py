@@ -10,7 +10,7 @@ from datetime import datetime, timezone, timedelta
 NOW = datetime.now(timezone.utc)
 GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash"]
 CLAUDE_MODEL = "claude-haiku-5-5"
-MAX_NEW = 10  # sujets résumés par passage, pour rester dans le quota gratuit
+MAX_NEW = 8  # sujets résumés par passage, pour rester dans le quota gratuit
 
 def norm(s):
     s = unicodedata.normalize("NFKD", s.lower())
@@ -22,7 +22,7 @@ def toks(t):
 def post(url, payload, headers):
     req = urllib.request.Request(url, data=json.dumps(payload).encode(),
                                  headers={"Content-Type": "application/json", **headers})
-    with urllib.request.urlopen(req, timeout=120) as r:
+    with urllib.request.urlopen(req, timeout=150) as r:
         return json.loads(r.read().decode("utf-8"))
 
 def as_json(txt):
@@ -45,11 +45,14 @@ def ask(prompt):
                     out = post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
                                {"systemInstruction": {"parts": [{"text": SYSTEM}]},
                                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                                "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}},
+                                "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json",
+                                                     "thinkingConfig": {"thinkingBudget": 0}}},
                                {"x-goog-api-key": gk})
                     return as_json(out["candidates"][0]["content"]["parts"][0]["text"])
                 except urllib.error.HTTPError as e:
                     print("IA", m, "HTTP", e.code, e.read()[:200], file=sys.stderr)
+                except Exception as e:
+                    print("IA", m, "échec :", str(e)[:200], file=sys.stderr)
     except urllib.error.HTTPError as e:
         print("IA HTTP", e.code, e.read()[:200], file=sys.stderr)
     except Exception as e:
