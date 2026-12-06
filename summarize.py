@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Résumés IA (GitHub Models, gratuit avec le GITHUB_TOKEN de l'Action) + mémoire de la semaine.
+"""Résumés IA (Gemini ou Claude, selon la clé enregistrée dans GitHub) + mémoire de la semaine.
 
 Usage : python3 -I summarize.py docs/news.json docs/week.json
 Sans jeton ou si l'IA ne répond pas, la page garde les chapeaux des articles.
@@ -8,8 +8,8 @@ import json, os, re, sys, unicodedata, urllib.request, urllib.error
 from datetime import datetime, timezone, timedelta
 
 NOW = datetime.now(timezone.utc)
-API = "https://models.github.ai/inference/chat/completions"
-MODELS = ["openai/gpt-4.1-mini", "openai/gpt-4o-mini"]
+GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash"]
+CLAUDE_MODEL = "claude-haiku-5-5"
 MAX_NEW = 10  # sujets résumés par passage, pour rester dans le quota gratuit
 
 def norm(s):
@@ -19,28 +19,41 @@ def norm(s):
 def toks(t):
     return {w for w in re.findall(r"[a-z0-9]{4,}", norm(t))}
 
+def post(url, payload, headers):
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json", **headers})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+def as_json(txt):
+    txt = re.sub(r"^```(?:json)?|```$", "", txt.strip()).strip()
+    return json.loads(txt)
+
 def ask(prompt):
-    tok = os.environ.get("GITHUB_TOKEN")
-    if not tok:
-        return None
-    for model in MODELS:
-        body = json.dumps({"model": model, "temperature": 0.2, "max_tokens": 3500,
-                           "response_format": {"type": "json_object"},
-                           "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}).encode()
-        req = urllib.request.Request(API, data=body, headers={"Authorization": "Bearer " + tok,
-                                     "Content-Type": "application/json", "Accept": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=90) as r:
-                raw = r.read().decode("utf-8", "ignore")
-                status = r.status
-            out = json.loads(raw)
-            txt = out["choices"][0]["message"]["content"].strip()
-            txt = re.sub(r"^```(?:json)?|```$", "", txt).strip()
-            return json.loads(txt)
-        except urllib.error.HTTPError as e:
-            print("IA", model, "HTTP", e.code, e.read()[:300], file=sys.stderr)
-        except Exception as e:
-            print("IA", model, "échec :", str(e)[:150], "| réponse :", locals().get("status"), locals().get("raw", "")[:300], file=sys.stderr)
+    """Gemini (GEMINI_API_KEY) ou Claude (ANTHROPIC_API_KEY), selon la clé enregistrée dans GitHub."""
+    gk, ak = os.environ.get("GEMINI_API_KEY"), os.environ.get("ANTHROPIC_API_KEY")
+    try:
+        if ak:
+            out = post("https://api.anthropic.com/v1/messages",
+                       {"model": CLAUDE_MODEL, "max_tokens": 4000, "system": SYSTEM,
+                        "messages": [{"role": "user", "content": prompt}]},
+                       {"x-api-key": ak, "anthropic-version": "2023-06-01"})
+            return as_json("".join(b.get("text", "") for b in out["content"]))
+        if gk:
+            for m in GEMINI_MODELS:
+                try:
+                    out = post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
+                               {"systemInstruction": {"parts": [{"text": SYSTEM}]},
+                                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                                "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}},
+                               {"x-goog-api-key": gk})
+                    return as_json(out["candidates"][0]["content"]["parts"][0]["text"])
+                except urllib.error.HTTPError as e:
+                    print("IA", m, "HTTP", e.code, e.read()[:200], file=sys.stderr)
+    except urllib.error.HTTPError as e:
+        print("IA HTTP", e.code, e.read()[:200], file=sys.stderr)
+    except Exception as e:
+        print("IA échec :", str(e)[:200], file=sys.stderr)
     return None
 
 SYSTEM = """Tu es le rédacteur en chef d'une revue de presse en français pour un lecteur belge.

@@ -5,7 +5,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-  models: read
 concurrency: refresh
 jobs:
   refresh:
@@ -23,7 +22,8 @@ jobs:
           mv new.json docs/news.json
       - name: Résumés IA et récap de la semaine
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python3 -I summarize.py docs/news.json docs/week.json || echo "résumés ignorés"
       - name: Publier
         run: |
